@@ -1,6 +1,8 @@
 import argparse
+import json
 import random
 import sys
+from pathlib import Path
 
 from config_loader import load_config, ConfigError
 from network import Network
@@ -29,6 +31,8 @@ def run_search(network, algo, node_id, resource_id, ttl, rng):
 
 def show_animation(network, result, positions, show, gif_path):
     from visualize import animate_search  # importado aqui: matplotlib só é exigido se usado
+    if gif_path:
+        Path(gif_path).parent.mkdir(parents=True, exist_ok=True)   # cria a pasta, se não existir
     animate_search(network, result, positions=positions, save_path=gif_path, show=show)
 
 
@@ -53,6 +57,9 @@ def interactive(network, rng, positions=None, show=False, gif_path=None):
             network.clear_caches()
             print("Caches esvaziados.")
         elif cmd == "search" and len(parts) == 5:
+            if not parts[3].lstrip("-").isdigit():
+                print("Erro: o TTL deve ser um número inteiro")
+                continue
             try:
                 result = run_search(network, parts[4], parts[1], parts[2], int(parts[3]), rng)
                 print(result)
@@ -77,11 +84,21 @@ def main():
     parser.add_argument("--gif", help="salva a animação de cada busca neste arquivo .gif (ex.: busca.gif)")
     args = parser.parse_args()
 
+    if args.gif and not args.gif.lower().endswith(".gif"):
+        print("O arquivo de --gif deve terminar em .gif (ex.: busca.gif)")
+        sys.exit(1)
+
     try:
         config = load_config(args.config)
     except ConfigError as e:
         print("Configuração inválida:")
         print(e)
+        sys.exit(1)
+    except FileNotFoundError:
+        print(f"Arquivo não encontrado: {args.config}")
+        sys.exit(1)
+    except json.JSONDecodeError as e:
+        print(f"Arquivo JSON malformado: {e}")
         sys.exit(1)
 
     network = Network.from_config(config)
