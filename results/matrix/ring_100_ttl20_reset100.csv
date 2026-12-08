@@ -1,0 +1,5 @@
+topology,ttl,reset_every,algo,searches,avg_messages,not_found_pct
+topologies\ring_100.json,20,100,flooding,23393,36.04,58.8
+topologies\ring_100.json,20,100,informed_flooding,23393,35.59,57.9
+topologies\ring_100.json,20,100,random_walk,23393,19.98,79.1
+topologies\ring_100.json,20,100,informed_random_walk,23393,19.82,79.0

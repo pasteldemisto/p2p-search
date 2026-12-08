@@ -1,0 +1,5 @@
+topology,ttl,reset_every,algo,searches,avg_messages,not_found_pct
+topologies\random_36.json,20,100,flooding,27293,40.66,0.0
+topologies\random_36.json,20,100,informed_flooding,27293,30.27,0.0
+topologies\random_36.json,20,100,random_walk,27293,19.04,52.7
+topologies\random_36.json,20,100,informed_random_walk,27293,16.23,41.2

@@ -1,0 +1,5 @@
+topology,ttl,reset_every,algo,searches,avg_messages,not_found_pct
+topologies\grid_36.json,20,1,flooding,24893,42.93,0.0
+topologies\grid_36.json,20,1,informed_flooding,24893,42.93,0.0
+topologies\grid_36.json,20,1,random_walk,24893,18.96,56.6
+topologies\grid_36.json,20,1,informed_random_walk,24893,18.91,56.9
