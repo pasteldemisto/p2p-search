@@ -1,4 +1,5 @@
 import argparse
+import os
 import random
 import sys
 
@@ -29,12 +30,16 @@ def check_search_args(net, origin, resource, ttl, algo):
     return None
 
 
-def interactive_loop(net, rng, animate=False):
+def interactive_loop(net, rng, animate=False, gif_dir=None):
     print("Modo interativo. Comandos:")
     print("  <node_id> <resource_id> <ttl> <algo>   executa uma busca")
     print("  clear                                  limpa os caches de todos os nós")
     print("  quit                                   sai")
     print(f"Algoritmos: {', '.join(ALGOS)}")
+    count = 0
+    if gif_dir:
+        os.makedirs(gif_dir, exist_ok=True)
+        print(f"Cada busca será salva como GIF em: {gif_dir}")
     while True:
         try:
             line = input("> ").strip()
@@ -59,6 +64,13 @@ def interactive_loop(net, rng, animate=False):
             continue
         result = run_search(net, algo, origin, resource, ttl, rng)
         print(format_result(result))
+        if gif_dir:
+            from visualize import animate_search
+
+            count += 1
+            safe_resource = "".join(c for c in resource if c.isalnum() or c in "-_")
+            filename = f"{count:03d}_{algo}_{origin}_{safe_resource}_ttl{ttl}.gif"
+            animate_search(net, result, save=os.path.join(gif_dir, filename))
         if animate:
             from visualize import animate_search
 
@@ -79,6 +91,7 @@ def main():
     parser.add_argument("--save", help="com --draw: salva a imagem neste arquivo em vez de abrir a janela")
     parser.add_argument("--animate", action="store_true", help="anima a busca (usa os eventos registrados)")
     parser.add_argument("--save-anim", help="com --animate: salva a animação neste arquivo .gif em vez de abrir a janela")
+    parser.add_argument("--gif-dir", help="no modo interativo: salva o GIF de cada busca nesta pasta")
     args = parser.parse_args()
 
     try:
@@ -103,7 +116,7 @@ def main():
             return  # só desenhar, sem busca
 
     if args.interactive:
-        interactive_loop(net, rng, args.animate)
+        interactive_loop(net, rng, args.animate, args.gif_dir)
         return
 
     missing = [n for n, v in (("--node", args.node), ("--resource", args.resource),
