@@ -14,6 +14,7 @@ class SearchResult:
     path: list = field(default_factory=list)
     request_messages: int = 0
     response_messages: int = 0
+    backtrack_messages: int = 0
     nodes_involved: set = field(default_factory=set)
     ttl_trace: list = field(default_factory=list)
     events: list = field(default_factory=list)  # uma entrada por mensagem trocada
@@ -37,6 +38,10 @@ def format_result(r):
         f"Mensagens: {r.total_messages} "
         f"(requisições: {r.request_messages}, respostas: {r.response_messages})"
     )
+
+    if r.backtrack_messages:
+        lines.append(f"Retrocessos (já incluídos nas requisições): {r.backtrack_messages}")
+
     lines.append(f"Nós envolvidos: {len(r.nodes_involved)} ({', '.join(sorted(r.nodes_involved))})")
     for step in r.ttl_trace:
         lines.append(
@@ -147,7 +152,7 @@ def flooding(network, origin_id, resource_id, ttl, informed=False):
     return result
 
 
-def random_walk(network, origin_id, resource_id, ttl, rng=None, informed=False):
+def random_walk(network, origin_id, resource_id, ttl, rng=None, informed=False, backtracking=False):
     rng = rng or random.Random()
     algo = "informed_random_walk" if informed else "random_walk"
     result = SearchResult(algo, origin_id, resource_id, ttl)
@@ -161,31 +166,51 @@ def random_walk(network, origin_id, resource_id, ttl, rng=None, informed=False):
         result.path = [origin_id]
         return result
 
-    path = [origin_id]
-    current = origin_id
+    path = [origin_id]  # caminho atual: da origem até o nó onde a busca está
+    walk = [origin_id]  # todos os nós por onde a busca passou, em ordem (inclui retrocessos)
+    visited = {origin_id}
     previous = None
 
     for hop in range(1, ttl + 1):
+        current = path[-1]
         neighbors = network.get_node(current).neighbors
-        candidates = sorted(neighbors - {previous}) or sorted(neighbors)
-        chosen = rng.choice(candidates)
+        is_backtrack = False
+
+        if backtracking:
+            options = sorted(neighbors - visited)
+            if options:
+                chosen = rng.choice(options)
+            elif len(path) > 1:
+                chosen = path[-2]  # sem vizinhos novos: retrocede ao nó anterior
+                is_backtrack = True
+            else:
+                break  # a origem não tem mais caminhos a tentar
+        else:
+            candidates = sorted(neighbors - {previous}) or sorted(neighbors)
+            chosen = rng.choice(candidates)
 
         result.request_messages += 1
+        if is_backtrack:
+            result.backtrack_messages += 1
         result.events.append(
-            {"hop": hop, "src": current, "dst": chosen, "type": "request"}
+            {"hop": hop, "src": current, "dst": chosen, "type": "backtrack" if is_backtrack else "request"}
         )
         result.ttl_trace.append({"hop": hop, "ttl_after_hop": ttl - hop, "messages": 1})
         result.nodes_involved.add(chosen)
-        path.append(chosen)
+        walk.append(chosen)
 
-        known = _lookup(network, chosen, resource_id, informed)
-        if known:
-            _respond(network, result, path, known, hop, informed)
-            return result
+        if is_backtrack:
+            path.pop()
+        else:
+            path.append(chosen)
+            visited.add(chosen)
+            known = _lookup(network, chosen, resource_id, informed)
+            if known:
+                _respond(network, result, path, known, hop, informed)
+                return result
+        previous = current
 
-        previous, current = current, chosen
-
-    result.path = path
+    result.path = walk
     return result
 
 

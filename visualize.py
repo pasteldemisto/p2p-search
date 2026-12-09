@@ -116,7 +116,7 @@ def animate_search(net, result, save=None, interval=1000):
                 pos,
                 ax=ax,
                 edgelist=[(ev["src"], ev["dst"])],
-                edge_color="#d62728" if ev["type"] == "request" else "#2ca02c",
+                edge_color={"request": "#d62728", "backtrack": "#ff7f0e", "response": "#2ca02c"}[ev["type"]],
                 width=3,
                 arrows=True,
                 arrowstyle="-|>",
@@ -132,9 +132,9 @@ def animate_search(net, result, save=None, interval=1000):
         if hop is None:
             line2 = "Início da busca"
         else:
-            kind = "requisições" if events[0]["type"] == "request" else "respostas"
+            kind = {"request": "requisições", "backtrack": "retrocessos", "response": "respostas"}[events[0]["type"]]
             line2 = f"Salto {hop}: {len(events)} {kind} | mensagens enviadas: {sent}/{total}"
-            if events[0]["type"] == "request":
+            if events[0]["type"] != "response":
                 line2 += f" | ttl restante: {ttl_by_hop[hop]}"
         title = f"{line1}\n{line2}"
         if i == len(frames) - 1:
