@@ -132,9 +132,13 @@ def animate_search(net, result, save=None, interval=1000):
         if hop is None:
             line2 = "Início da busca"
         else:
-            kind = {"request": "requisições", "backtrack": "retrocessos", "response": "respostas"}[events[0]["type"]]
-            line2 = f"Salto {hop}: {len(events)} {kind} | mensagens enviadas: {sent}/{total}"
-            if events[0]["type"] != "response":
+            names = {"request": "requisições", "backtrack": "retrocessos", "response": "respostas"}
+            counts = {}
+            for ev in events:
+                counts[ev["type"]] = counts.get(ev["type"], 0) + 1
+            kinds = ", ".join(f"{counts[t]} {names[t]}" for t in names if t in counts)
+            line2 = f"Salto {hop}: {kinds} | mensagens enviadas: {sent}/{total}"
+            if hop in ttl_by_hop:
                 line2 += f" | ttl restante: {ttl_by_hop[hop]}"
         title = f"{line1}\n{line2}"
         if i == len(frames) - 1:

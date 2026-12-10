@@ -92,7 +92,32 @@ def _respond(network, result, path, holder, hop, informed):
                 network.get_node(node_id).cache[result.resource_id] = holder
 
 
-def flooding(network, origin_id, resource_id, ttl, informed=False):
+def _respond_all(network, result, parent, hits, informed):
+    """Cada nó em `hits` responde pelo seu próprio caminho de volta à origem.
+    hits: lista de (salto do acerto, nó que responde, nó que possui o recurso)."""
+    best = None
+    for hit_hop, responder, holder in hits:
+        path = _build_path(parent, responder)
+        result.response_messages += len(path) - 1
+        for i in range(len(path) - 1, 0, -1):
+            result.events.append(
+                {"hop": hit_hop + (len(path) - i), "src": path[i], "dst": path[i - 1], "type": "response"}
+            )
+        arrival = hit_hop + len(path) - 1  # salto em que a resposta chega à origem
+        if best is None or (arrival, responder) < best[0]:
+            best = ((arrival, responder), path, holder)
+        if informed:
+            for node_id in path:
+                if node_id != holder:
+                    network.get_node(node_id).cache[result.resource_id] = holder
+    _, path, holder = best  # a origem considera achado o recurso na primeira resposta que chega
+    result.found = True
+    result.found_at = holder
+    result.answered_by = path[-1]
+    result.path = path
+
+
+def flooding(network, origin_id, resource_id, ttl, informed=False, flood_continue=False):
     algo = "informed_flooding" if informed else "flooding"
     result = SearchResult(algo, origin_id, resource_id, ttl)
     result.nodes_involved.add(origin_id)
@@ -109,12 +134,13 @@ def flooding(network, origin_id, resource_id, ttl, informed=False):
     frontier = [(origin_id, None)]  # (nó, quem enviou a requisição a ele)
     current_ttl = ttl
     hop = 0
+    all_hits = []  # (salto do acerto, nó que responde, nó que possui o recurso)
 
     while frontier and current_ttl > 0:
         hop += 1
-        current_ttl -= 1  # TTL das mensagens enviadas neste salto
+        current_ttl -= 1
         next_frontier = []
-        hits = {}  # nó que vai responder -> nó que possui o recurso
+        hits = {}
         messages_in_hop = 0
 
         for node_id, sender in sorted(frontier):
@@ -125,7 +151,7 @@ def flooding(network, origin_id, resource_id, ttl, informed=False):
                 result.events.append(
                     {"hop": hop, "src": node_id, "dst": neighbor_id, "type": "request"}
                 )
-                if neighbor_id in parent:  # duplicata: conta a mensagem, mas descarta
+                if neighbor_id in parent:
                     continue
                 parent[neighbor_id] = node_id
                 result.nodes_involved.add(neighbor_id)
@@ -141,14 +167,19 @@ def flooding(network, origin_id, resource_id, ttl, informed=False):
         )
 
         if hits:
-            responder = sorted(hits)[0]
-            _respond(
-                network, result, _build_path(parent, responder), hits[responder], hop, informed
-            )
-            return result
+            if not flood_continue:
+                responder = sorted(hits)[0]
+                _respond(
+                    network, result, _build_path(parent, responder), hits[responder], hop, informed
+                )
+                return result
+            for responder in sorted(hits):
+                all_hits.append((hop, responder, hits[responder]))
 
         frontier = next_frontier
 
+    if all_hits:
+        _respond_all(network, result, parent, all_hits, informed)
     return result
 
 

@@ -10,10 +10,12 @@ from network import Network
 ALGOS = ["flooding", "informed_flooding", "random_walk", "informed_random_walk"]
 
 
-def run_search(net, algo, origin, resource, ttl, rng, backtracking=False):
+def run_search(net, algo, origin, resource, ttl, rng, backtracking=False, flood_continue=False):
     informed = algo.startswith("informed_")
     if algo.endswith("flooding"):
-        return flooding(net, origin, resource, ttl, informed=informed)
+        return flooding(
+            net, origin, resource, ttl, informed=informed, flood_continue=flood_continue
+        )
     return random_walk(
         net, origin, resource, ttl, rng, informed=informed, backtracking=backtracking
     )
@@ -32,7 +34,7 @@ def check_search_args(net, origin, resource, ttl, algo):
     return None
 
 
-def interactive_loop(net, rng, animate=False, gif_dir=None, backtracking=False):
+def interactive_loop(net, rng, animate=False, gif_dir=None, backtracking=False, flood_continue=False):
     print("Modo interativo. Comandos:")
     print("  <node_id> <resource_id> <ttl> <algo>   executa uma busca")
     print("  clear                                  limpa os caches de todos os nós")
@@ -64,7 +66,7 @@ def interactive_loop(net, rng, animate=False, gif_dir=None, backtracking=False):
         if error:
             print(error)
             continue
-        result = run_search(net, algo, origin, resource, ttl, rng, backtracking)
+        result = run_search(net, algo, origin, resource, ttl, rng, backtracking, flood_continue)
         print(format_result(result))
         if gif_dir:
             from visualize import animate_search
@@ -96,6 +98,8 @@ def main():
     parser.add_argument("--gif-dir", help="no modo interativo: salva o GIF de cada busca nesta pasta")
     parser.add_argument("--backtracking", action="store_true",
                         help="random walk com backtracking: não revisita nós e retrocede ao chegar a um beco sem saída")
+    parser.add_argument("--flood-continue", action="store_true",
+                        help="flooding sem parada antecipada: os nós continuam repassando a busca mesmo depois de um acerto")
     args = parser.parse_args()
 
     try:
@@ -120,7 +124,7 @@ def main():
             return  # só desenhar, sem busca
 
     if args.interactive:
-        interactive_loop(net, rng, args.animate, args.gif_dir, args.backtracking)
+        interactive_loop(net, rng, args.animate, args.gif_dir, args.backtracking, args.flood_continue)
         return
 
     missing = [n for n, v in (("--node", args.node), ("--resource", args.resource),
@@ -137,7 +141,7 @@ def main():
     for i in range(1, args.repeat + 1):
         if args.repeat > 1:
             print(f"--- execução {i} ---")
-        result = run_search(net, args.algo, args.node, args.resource, args.ttl, rng, args.backtracking)
+        result = run_search(net, args.algo, args.node, args.resource, args.ttl, rng, args.backtracking, args.flood_continue)
         print(format_result(result))
 
     if args.animate:
