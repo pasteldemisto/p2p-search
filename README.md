@@ -22,7 +22,8 @@ Simulador de busca de recursos em redes P2P não estruturadas (Trabalho 7 de Com
 - Quatro algoritmos de busca: inundação, passeio aleatório e as versões informadas (com cache) de cada um.
 - Saída de cada busca: se o recurso foi encontrado, em qual nó, o caminho percorrido, o total de mensagens (separado em requisições e respostas), o número de nós envolvidos e o comportamento do TTL a cada salto.
 - Modo interativo, em que a rede é carregada uma vez e várias buscas são feitas em sequência (os caches persistem entre elas).
-- Desenho da rede e animação da busca, mensagem por mensagem.
+- Random walk com **backtracking** (opção `--backtracking`) e flooding que **continua após o acerto** (opção `--flood-continue`).
+- Desenho da rede e animação da busca, mensagem por mensagem, e **salvamento de um GIF por busca** no modo interativo (`--gif-dir`).
 - Gerador de topologias (anel, grade e aleatória) para os testes.
 - Testes comparativos com o Locust, com cache frio e cache morno, e geração de tabelas e gráficos.
 
@@ -104,12 +105,32 @@ A simulação é síncrona e em memória: não há sockets nem threads. Cada "me
 
 ### Algoritmos
 
-- **`flooding`**: em rodadas (saltos). Em cada salto, todos os nós da fronteira enviam a requisição a todos os vizinhos, exceto àquele de quem a receberam. Cada nó processa a busca uma única vez. O TTL diminui 1 por salto. Um nó que possui o recurso responde e não reenvia. A busca termina no fim do salto em que apareceu o primeiro acerto (as mensagens desse salto inteiro são contadas). Havendo mais de um acerto no mesmo salto, vale o primeiro em ordem alfabética, para o resultado ser reproduzível.
-- **`random_walk`**: um único "caminhante". A cada salto, a requisição vai para um vizinho escolhido ao acaso, e o TTL diminui 1. Evita voltar imediatamente ao nó anterior, a menos que ele seja o único vizinho. Pode revisitar nós mais adiante. O algoritmo é não determinístico; o argumento `--seed` o torna reproduzível.
+- **`flooding`**: em rodadas (saltos). Em cada salto, todos os nós da fronteira enviam a requisição a todos os vizinhos, exceto àquele de quem a receberam. Cada nó processa a busca uma única vez. O TTL diminui 1 por salto. Um nó que possui o recurso responde e não reenvia. A busca termina no fim do salto em que apareceu o primeiro acerto (as mensagens desse salto inteiro são contadas). Havendo mais de um acerto no mesmo salto, vale o primeiro em ordem alfabética, para o resultado ser reproduzível. Esse é o comportamento padrão; com `--flood-continue` a busca não para no acerto (veja "Opções de comportamento").
+- **`random_walk`**: um único "caminhante". A cada salto, a requisição vai para um vizinho escolhido ao acaso, e o TTL diminui 1. Evita voltar imediatamente ao nó anterior, a menos que ele seja o único vizinho. Pode revisitar nós mais adiante. O algoritmo é não determinístico; o argumento `--seed` o torna reproduzível. Com `--backtracking`, o comportamento muda (veja "Opções de comportamento").
 - **`informed_flooding`** e **`informed_random_walk`**: as mesmas buscas, mas cada nó mantém um **cache local** (`resource_id -> nó que possui o recurso`).
   - Quando uma resposta volta, todos os nós do caminho (a origem e os intermediários) gravam a localização do recurso.
   - Um nó que recebe a requisição e já conhece a localização não repassa a busca: ele responde, e a resposta volta à origem. Se a origem já conhece o recurso, a busca custa 0 mensagens.
   - Os caches persistem entre buscas até serem limpos (comando `clear` no modo interativo).
+
+### Opções de comportamento
+
+Duas opções, **desligadas por padrão**, aproximam a simulação do funcionamento de uma rede real. Elas valem no modo normal e no interativo. As tabelas de resultados deste README foram geradas **sem** elas.
+
+**`--backtracking`** (só para `random_walk` e `informed_random_walk`; ignorada nos algoritmos de flooding):
+
+- O caminhante nunca visita o mesmo nó duas vezes. A cada passo, sorteia entre os vizinhos **ainda não visitados**.
+- Se o nó atual não tem nenhum vizinho novo (beco sem saída), ele **retrocede ao nó anterior** do caminho atual e tenta outro vizinho de lá.
+- Cada retrocesso é 1 mensagem e gasta 1 de TTL, como qualquer salto. Os retrocessos entram na contagem de requisições, e o resultado mostra quantos foram.
+- A busca termina ao achar o recurso, ao esgotar o TTL ou quando a origem não tem mais caminhos a tentar. A resposta volta pelo caminho atual (da origem até o nó do acerto, sem os trechos desfeitos por retrocesso).
+- Rodar a mesma busca de novo, sem fixar a semente, sorteia outros caminhos.
+
+**`--flood-continue`** (só para `flooding` e `informed_flooding`; ignorada nos random walks):
+
+- A busca só termina quando o TTL acaba ou não há mais nós a alcançar. Os demais nós continuam repassando a requisição, porque não sabem que outro nó achou o recurso.
+- Um nó que possui o recurso (ou, na busca informada, o conhece pelo cache) responde e não repassa. Cada nó que responde usa o seu próprio caminho de volta, e todas as mensagens de resposta entram na contagem.
+- A origem considera o recurso encontrado na primeira resposta que chega (empate: ordem alfabética dos nós).
+- Na busca informada, os nós de todos os caminhos de resposta aprendem a localização, mas só ao **final** da busca (simplificação: durante a inundação, os caches não mudam).
+- O total de mensagens é maior que no modo padrão. Na rede de exemplo, a busca `n1 r4 3 flooding` passa de 9 para 10 mensagens.
 
 ## Uso: `main.py`
 
@@ -133,6 +154,9 @@ python main.py examples\example.json --node n1 --resource r4 --ttl 3 --algo floo
 | `--save ARQUIVO` | Com `--draw`: salva a imagem em vez de abrir a janela. |
 | `--animate` | Anima a busca (a última, se houver `--repeat`). |
 | `--save-anim ARQUIVO.gif` | Com `--animate`: salva um GIF em vez de abrir a janela. |
+| `--gif-dir PASTA` | No modo interativo: salva o GIF de **cada** busca nesta pasta (criada se não existir), sem abrir janela. Nome: `NNN_algoritmo_origem_recurso_ttlT.gif`. Com `--animate` também, a janela abre depois de salvar. |
+| `--backtracking` | Random walk com backtracking (veja "Opções de comportamento"). |
+| `--flood-continue` | Flooding que continua após o acerto (veja "Opções de comportamento"). |
 
 Exemplo de saída:
 
@@ -170,6 +194,28 @@ Comandos:
 
 Sequência de demonstração: `n1 r4 3 informed_flooding` (9 mensagens), `n6 r4 3 informed_flooding` (3 mensagens, respondido pelo cache de `n1`), `clear`, `n6 r4 3 informed_flooding` (11 mensagens).
 
+Todas as buscas de uma sessão usam **a mesma rede**: os caches são compartilhados entre `informed_flooding` e `informed_random_walk`, e a sequência de sorteios do random walk (`--seed`) avança a cada busca, então a ordem das buscas influencia os caminhos sorteados.
+
+### Roteiro de demonstração
+
+```
+python main.py examples\example.json --interactive --backtracking --seed 0 --gif-dir gifs --flood-continue
+```
+
+Com todas as opções ligadas, uma única sessão permite executar os quatro algoritmos, um após o outro, e guardar o GIF de cada busca em `gifs\`:
+
+| Digite | Resultado esperado |
+|---|---|
+| `n1 r4 3 flooding` | 10 mensagens (flooding continua após o acerto) |
+| `n1 r4 6 random_walk` | 8 mensagens, com 2 retrocessos (backtracking), na primeira busca aleatória da sessão |
+| `n1 r4 3 informed_flooding` | 10 mensagens (e preenche os caches) |
+| `n1 r4 3 informed_flooding` | 0 mensagens (cache na origem) |
+| `n6 r4 3 informed_random_walk` | busca aleatória que pode usar o cache dos nós que já aprenderam |
+| `clear` | limpa os caches |
+| `quit` | sai |
+
+Cada busca gera um GIF numerado em `gifs\`.
+
 ## Visualização: desenho e animação
 
 ```
@@ -180,9 +226,9 @@ python main.py examples\example.json --node n1 --resource r4 --ttl 3 --algo floo
 ```
 
 - O **desenho** mostra os nós, as conexões e os recursos de cada nó. O layout é fixo (mesma posição em toda execução).
-- A **animação** reproduz a lista de eventos registrada pela busca, sem executá-la de novo. Há um quadro por salto, com as mensagens do salto como setas: **vermelhas** para requisições e **verdes** para respostas. Os nós aparecem em **vermelho claro** (origem), **amarelo** (alcançados), **verde** (nó que respondeu) e **azul** (ainda não alcançados). O título de cada quadro mostra o salto, as mensagens enviadas até ali (`n/total`) e o TTL restante. No último quadro aparece o resultado.
+- A **animação** reproduz a lista de eventos registrada pela busca, sem executá-la de novo. Há um quadro por salto, com as mensagens do salto como setas: **vermelhas** para requisições, **laranjas** para retrocessos (`--backtracking`) e **verdes** para respostas. Com `--flood-continue`, um mesmo quadro pode misturar requisições e respostas, porque as respostas viajam enquanto a inundação ainda se espalha. Os nós aparecem em **vermelho claro** (origem), **amarelo** (alcançados), **verde** (nó que respondeu) e **azul** (ainda não alcançados). O título de cada quadro mostra o salto, as mensagens enviadas até ali (`n/total`) e o TTL restante. No último quadro aparece o resultado.
 - Na busca informada, o nó verde é quem **respondeu**, que pode ser um nó intermediário respondendo pelo cache, e não o dono do recurso.
-- No modo interativo, `--animate` anima cada busca digitada.
+- No modo interativo, `--animate` anima cada busca digitada e `--gif-dir PASTA` salva o GIF de cada busca.
 - Se a janela não abrir no seu ambiente, use `--save` e `--save-anim` para gerar arquivos.
 
 ## Geração de topologias
@@ -218,6 +264,8 @@ locust -f locustfile.py --headless -u 1 -r 1 -t 10s --topology topologies\ring_3
 ```
 
 Use sempre `-u 1` (um usuário), porque o contador de iterações é compartilhado.
+
+Os testes do Locust usam sempre o comportamento padrão (sem `--backtracking` e sem `--flood-continue`): essas opções existem só no `main.py`.
 
 | Argumento | Descrição |
 |---|---|
@@ -282,6 +330,7 @@ Parâmetros: TTL 20, 10 s por execução, semente 42, 2 recursos por nó. Cada c
 ## Limitações
 
 - Cada recurso existe em um único nó, e as topologias são estáticas. Entrada e saída de nós durante a execução (e, portanto, invalidação de cache) não foram implementadas.
-- O random walk **não** tem backtracking: se o caminhante chega a um beco sem saída, ele só volta ao nó anterior porque é o único vizinho, e o TTL continua diminuindo.
+- Por padrão, o random walk não tem backtracking (ele só volta ao nó anterior se este for o único vizinho) e o flooding para no salto do primeiro acerto. Os comportamentos mais próximos de uma rede real estão nas opções `--backtracking` e `--flood-continue`, que não foram usadas nos testes comparativos com o Locust.
+- Com `--flood-continue` na busca informada, os caches só são atualizados ao final da busca, e não durante a inundação.
 - A simulação é em memória e sequencial: o tempo de resposta medido pelo Locust não representa latência de rede, e por isso a comparação usa o número de mensagens.
 - O cache nunca expira. Como a rede é estática, não há entradas desatualizadas.
